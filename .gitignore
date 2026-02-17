@@ -1,0 +1,15 @@
+node_modules/
+.env
+uploads/
+outputs/
+client/node_modules/
+client/dist/
+*.pyc
+__pycache__/
+venv/
+server/uploads/
+server/outputs/
+server/temp_frames/
+server/processed_frames/
+media/
+.vscode/
