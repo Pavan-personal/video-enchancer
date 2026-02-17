@@ -16,6 +16,10 @@ app.use(cors());
 app.use(express.json());
 app.use('/outputs', express.static(path.join(__dirname, 'outputs')));
 
+// Serve built frontend in production
+const clientDist = path.join(__dirname, '../client/dist');
+app.use(express.static(clientDist));
+
 await fs.mkdir(path.join(__dirname, 'uploads'), { recursive: true });
 await fs.mkdir(path.join(__dirname, 'outputs'), { recursive: true });
 
@@ -74,33 +78,16 @@ app.post('/api/process-video', upload.single('video'), async (req, res) => {
   }
 });
 
-// SSE endpoint for progress
+// Polling endpoint for progress
 app.get('/api/progress/:jobId', (req, res) => {
-  res.setHeader('Content-Type', 'text/event-stream');
-  res.setHeader('Cache-Control', 'no-cache');
-  res.setHeader('Connection', 'keep-alive');
-
-  const jobId = req.params.jobId;
-  const interval = setInterval(() => {
-    const job = app.locals.jobs?.[jobId];
-    if (!job) {
-      res.write(`data: ${JSON.stringify({ status: 'unknown' })}\n\n`);
-      clearInterval(interval);
-      res.end();
-      return;
-    }
-
-    res.write(`data: ${JSON.stringify(job)}\n\n`);
-
-    if (job.done) {
-      clearInterval(interval);
-      // Cleanup job after a delay
-      setTimeout(() => { delete app.locals.jobs[jobId]; }, 60000);
-      res.end();
-    }
-  }, 500);
-
-  req.on('close', () => clearInterval(interval));
+  const job = app.locals.jobs?.[req.params.jobId];
+  if (!job) {
+    return res.json({ status: 'unknown' });
+  }
+  res.json(job);
+  if (job.done) {
+    setTimeout(() => { delete app.locals.jobs[req.params.jobId]; }, 60000);
+  }
 });
 
 app.get('/api/health', (req, res) => {

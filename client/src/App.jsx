@@ -1,27 +1,62 @@
-import { useState, useRef, useCallback } from 'react'
-import {
-  Box,
-  Container,
-  Heading,
-  Text,
-  Button,
-  VStack,
-  HStack,
-  Flex,
-  Icon,
-} from '@chakra-ui/react'
+import { useState, useRef, useCallback, useEffect } from 'react'
 import axios from 'axios'
-import './App.css'
 
-function UploadIcon(props) {
+const intervalOptions = [
+  { value: '0.25', label: '0.25s', desc: 'Ultra smooth' },
+  { value: '0.5', label: '0.5s', desc: 'Balanced' },
+  { value: '1', label: '1s', desc: 'Fast' },
+]
+
+function Dropdown({ value, onChange, disabled }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  const selected = intervalOptions.find(o => o.value === value)
+
+  useEffect(() => {
+    const handler = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false)
+    }
+    document.addEventListener('mousedown', handler)
+    return () => document.removeEventListener('mousedown', handler)
+  }, [])
+
   return (
-    <Icon viewBox="0 0 24 24" {...props}>
-      <path fill="currentColor" d="M14,13V17H10V13H7L12,8L17,13M19.35,10.03C18.67,6.59 15.64,4 12,4C9.11,4 6.6,5.64 5.35,8.03C2.34,8.36 0,10.9 0,14A6,6 0 0,0 6,20H19A5,5 0 0,0 24,15C24,12.36 21.95,10.22 19.35,10.03Z" />
-    </Icon>
+    <div ref={ref} className="relative flex-1">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => !disabled && setOpen(!open)}
+        className="w-full flex items-center justify-between bg-neutral-900 border border-neutral-800 text-white text-sm rounded-lg px-4 py-2.5 outline-none hover:border-neutral-600 disabled:opacity-40 transition-colors"
+      >
+        <span>{selected?.label} <span className="text-neutral-500">— {selected?.desc}</span></span>
+        <svg className={`w-4 h-4 text-neutral-500 transition-transform ${open ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+      {open && (
+        <div className="absolute z-50 mt-1 w-full bg-neutral-900 border border-neutral-800 rounded-lg overflow-hidden shadow-2xl">
+          {intervalOptions.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => { onChange(opt.value); setOpen(false) }}
+              className={`w-full text-left px-4 py-3 text-sm hover:bg-neutral-800 transition-colors flex justify-between items-center ${opt.value === value ? 'text-white bg-neutral-800' : 'text-neutral-400'}`}
+            >
+              <span>{opt.label} <span className="text-neutral-600">— {opt.desc}</span></span>
+              {opt.value === value && (
+                <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                </svg>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
-function App() {
+export default function App() {
   const [selectedFile, setSelectedFile] = useState(null)
   const [previewUrl, setPreviewUrl] = useState(null)
   const [processing, setProcessing] = useState(false)
@@ -46,41 +81,37 @@ function App() {
   }
 
   const listenToProgress = useCallback((jobId) => {
-    const eventSource = new EventSource(`/api/progress/${jobId}`)
+    const poll = setInterval(async () => {
+      try {
+        const res = await axios.get(`/api/progress/${jobId}`)
+        const d = res.data
 
-    eventSource.onmessage = (event) => {
-      const data = JSON.parse(event.data)
-
-      if (data.status === 'extracting') {
-        setStatus('Extracting frames...')
-      } else if (data.status === 'styling') {
-        setStatus(`Styling frame ${data.progress} of ${data.total}`)
-        setProgress(data.progress)
-        setTotalFrames(data.total)
-      } else if (data.status === 'assembling') {
-        setStatus('Assembling final video...')
-      } else if (data.status === 'done') {
-        setOutputUrl(data.outputUrl)
-        setStats(data.stats)
-        setStatus('')
-        setProcessing(false)
-        eventSource.close()
-      } else if (data.status === 'error') {
-        setError(data.error)
-        setStatus('')
-        setProcessing(false)
-        eventSource.close()
+        if (d.status === 'extracting') setStatus('Extracting frames...')
+        else if (d.status === 'styling') {
+          setStatus(`Styling frame ${d.progress} of ${d.total}`)
+          setProgress(d.progress)
+          setTotalFrames(d.total)
+        } else if (d.status === 'assembling') setStatus('Assembling final video...')
+        else if (d.status === 'done') {
+          setOutputUrl(d.outputUrl)
+          setStats(d.stats)
+          setStatus('')
+          setProcessing(false)
+          clearInterval(poll)
+        } else if (d.status === 'error') {
+          setError(d.error)
+          setStatus('')
+          setProcessing(false)
+          clearInterval(poll)
+        }
+      } catch {
+        // ignore polling errors
       }
-    }
-
-    eventSource.onerror = () => {
-      eventSource.close()
-    }
+    }, 1000)
   }, [])
 
   const handleProcess = async () => {
     if (!selectedFile) return
-
     setProcessing(true)
     setStatus('Uploading...')
     setError(null)
@@ -89,218 +120,168 @@ function App() {
     setProgress(0)
     setTotalFrames(0)
 
-    const formData = new FormData()
-    formData.append('video', selectedFile)
-    formData.append('frameInterval', frameInterval)
+    const fd = new FormData()
+    fd.append('video', selectedFile)
+    fd.append('frameInterval', frameInterval)
 
     try {
-      const response = await axios.post('/api/process-video', formData, {
+      const res = await axios.post('/api/process-video', fd, {
         headers: { 'Content-Type': 'multipart/form-data' },
         timeout: 600000,
       })
-
-      if (response.data.jobId) {
-        listenToProgress(response.data.jobId)
-      }
+      if (res.data.jobId) listenToProgress(res.data.jobId)
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to process video')
+      setError(err.response?.data?.error || 'Processing failed')
       setStatus('')
       setProcessing(false)
     }
   }
 
   const handleDownload = () => {
-    if (outputUrl) {
-      const link = document.createElement('a')
-      link.href = outputUrl
-      link.download = 'processed-video.mp4'
-      link.click()
-    }
+    if (!outputUrl) return
+    const a = document.createElement('a')
+    a.href = outputUrl
+    a.download = 'processed-video.mp4'
+    a.click()
   }
 
-  const progressPercent = totalFrames > 0 ? Math.round((progress / totalFrames) * 100) : 0
+  const pct = totalFrames > 0 ? Math.round((progress / totalFrames) * 100) : 0
 
   return (
-    <Box minH="100vh" bg="#000" py={10}>
-      <Container maxW="720px">
-        {/* Header */}
-        <VStack gap={2} mb={10}>
-          <Heading
-            fontSize="3xl"
-            fontWeight="800"
-            letterSpacing="-1px"
-            color="#fff"
-          >
-            EFFECTS STUDIO
-          </Heading>
-          <Text color="#666" fontSize="xs" letterSpacing="2px" textTransform="uppercase">
-            AI-Powered Video Effects
-          </Text>
-        </VStack>
+    <div className="min-h-screen bg-black text-white">
+      <div className="max-w-[680px] mx-auto px-5 py-14">
 
-        {/* Upload Area */}
-        <Box
-          border="1px solid"
-          borderColor={selectedFile ? '#fff' : '#333'}
-          borderRadius="12px"
-          p={8}
-          mb={6}
-          cursor="pointer"
+        {/* Header */}
+        <div className="text-center mb-12">
+          <h1 className="text-4xl font-black tracking-tight mb-1">EFFECTS STUDIO</h1>
+          <p className="text-[11px] tracking-[3px] uppercase text-neutral-600">
+            AI-Powered Video Effects
+          </p>
+        </div>
+
+        {/* Upload */}
+        <div
           onClick={() => fileInputRef.current?.click()}
-          _hover={{ borderColor: '#666' }}
-          transition="all 0.2s"
-          textAlign="center"
+          className={`
+            border rounded-xl p-10 mb-5 cursor-pointer text-center transition-all duration-200
+            ${selectedFile
+              ? 'border-white/30 hover:border-white/60'
+              : 'border-neutral-800 hover:border-neutral-600'}
+          `}
         >
           <input
             type="file"
             accept="video/*"
             onChange={handleFileSelect}
             ref={fileInputRef}
-            style={{ display: 'none' }}
+            className="hidden"
           />
-          <VStack gap={3}>
-            <UploadIcon boxSize={8} color={selectedFile ? '#fff' : '#555'} />
-            <Text color={selectedFile ? '#fff' : '#555'} fontSize="sm">
-              {selectedFile ? selectedFile.name : 'Drop video or click to upload'}
-            </Text>
-            {selectedFile && (
-              <Box bg="#222" color="#999" px={3} py={1} borderRadius="full" fontSize="xs">
-                {(selectedFile.size / (1024 * 1024)).toFixed(1)} MB
-              </Box>
-            )}
-          </VStack>
-        </Box>
+          <svg className="w-7 h-7 mx-auto mb-3 text-neutral-500" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M14,13V17H10V13H7L12,8L17,13M19.35,10.03C18.67,6.59 15.64,4 12,4C9.11,4 6.6,5.64 5.35,8.03C2.34,8.36 0,10.9 0,14A6,6 0 0,0 6,20H19A5,5 0 0,0 24,15C24,12.36 21.95,10.22 19.35,10.03Z" />
+          </svg>
+          <p className={`text-sm ${selectedFile ? 'text-white' : 'text-neutral-500'}`}>
+            {selectedFile ? selectedFile.name : 'Click to upload video'}
+          </p>
+          {selectedFile && (
+            <span className="inline-block mt-2 text-[11px] text-neutral-500 bg-neutral-900 px-3 py-1 rounded-full">
+              {(selectedFile.size / (1024 * 1024)).toFixed(1)} MB
+            </span>
+          )}
+        </div>
 
         {/* Settings */}
-        <HStack mb={6} gap={4}>
-          <Text color="#666" fontSize="sm" whiteSpace="nowrap">Frame Interval</Text>
-          <select
+        <div className="flex items-center gap-4 mb-5">
+          <span className="text-xs text-neutral-500 whitespace-nowrap">Frame Interval</span>
+          <Dropdown
             value={frameInterval}
-            onChange={(e) => setFrameInterval(e.target.value)}
+            onChange={setFrameInterval}
             disabled={processing}
-            className="custom-select"
-          >
-            <option value="0.25">0.25s — Ultra smooth</option>
-            <option value="0.5">0.5s — Balanced</option>
-            <option value="1">1s — Fast</option>
-          </select>
-        </HStack>
+          />
+        </div>
 
-        {/* Process Button */}
-        <Button
-          w="100%"
-          size="lg"
-          bg="#fff"
-          color="#000"
-          fontWeight="700"
+        {/* Button */}
+        <button
           onClick={handleProcess}
           disabled={!selectedFile || processing}
-          _hover={{ bg: '#e0e0e0' }}
-          _disabled={{ bg: '#333', color: '#666', cursor: 'not-allowed' }}
-          mb={6}
-          borderRadius="10px"
-          h="56px"
-          fontSize="md"
-          letterSpacing="0.5px"
+          className="w-full h-14 rounded-xl font-bold text-sm tracking-wide transition-all duration-200 mb-6 disabled:bg-neutral-900 disabled:text-neutral-600 disabled:cursor-not-allowed bg-white text-black hover:bg-neutral-200 active:scale-[0.99]"
         >
           {processing ? 'PROCESSING...' : 'APPLY EFFECTS'}
-        </Button>
+        </button>
 
         {/* Progress */}
         {processing && status && (
-          <Box mb={6} p={5} bg="#0a0a0a" border="1px solid #222" borderRadius="12px">
-            <Flex justify="space-between" mb={3}>
-              <Text color="#999" fontSize="sm">{status}</Text>
+          <div className="mb-6 p-5 bg-neutral-950 border border-neutral-900 rounded-xl">
+            <div className="flex justify-between mb-3">
+              <span className="text-sm text-neutral-400">{status}</span>
               {totalFrames > 0 && (
-                <Text color="#fff" fontSize="sm" fontWeight="700">
-                  {progressPercent}%
-                </Text>
+                <span className="text-sm font-bold text-white">{pct}%</span>
               )}
-            </Flex>
-            {/* Progress bar */}
-            <Box bg="#222" borderRadius="full" h="6px" overflow="hidden">
-              <Box
-                bg="#fff"
-                h="100%"
-                borderRadius="full"
-                w={`${progressPercent}%`}
-                transition="width 0.3s ease"
+            </div>
+            <div className="h-1.5 bg-neutral-800 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-white rounded-full transition-all duration-300 ease-out"
+                style={{ width: `${pct}%` }}
               />
-            </Box>
+            </div>
             {totalFrames > 0 && (
-              <Text color="#555" fontSize="xs" mt={2}>
+              <p className="text-[11px] text-neutral-600 mt-2">
                 {progress} / {totalFrames} frames
-              </Text>
+              </p>
             )}
-          </Box>
+          </div>
         )}
 
         {/* Error */}
         {error && (
-          <Box mb={6} p={4} bg="#1a0000" border="1px solid #330000" borderRadius="10px">
-            <Text color="#ff4444" fontSize="sm">{error}</Text>
-          </Box>
+          <div className="mb-6 p-4 bg-red-950/30 border border-red-900/30 rounded-xl">
+            <p className="text-sm text-red-400">{error}</p>
+          </div>
         )}
 
-        {/* Original Preview */}
+        {/* Original */}
         {previewUrl && (
-          <Box mb={6}>
-            <Text color="#555" fontSize="xs" mb={2} letterSpacing="1px" textTransform="uppercase">
-              Original
-            </Text>
-            <Box borderRadius="10px" overflow="hidden" border="1px solid #222">
-              <video src={previewUrl} controls style={{ width: '100%', display: 'block' }} />
-            </Box>
-          </Box>
+          <div className="mb-6">
+            <p className="text-[11px] tracking-[1px] uppercase text-neutral-600 mb-2">Original</p>
+            <div className="rounded-xl overflow-hidden border border-neutral-900">
+              <video src={previewUrl} controls className="w-full block" />
+            </div>
+          </div>
         )}
 
         {/* Output */}
         {outputUrl && (
-          <Box mb={6}>
-            <Box borderBottom="1px solid #222" mb={6} />
-            <Text color="#555" fontSize="xs" mb={2} letterSpacing="1px" textTransform="uppercase">
-              Processed
-            </Text>
-            <Box borderRadius="10px" overflow="hidden" border="1px solid #333" mb={4}>
-              <video src={outputUrl} controls style={{ width: '100%', display: 'block' }} />
-            </Box>
+          <div className="mb-6">
+            <div className="border-t border-neutral-900 mb-6" />
+            <p className="text-[11px] tracking-[1px] uppercase text-neutral-600 mb-2">Processed</p>
+            <div className="rounded-xl overflow-hidden border border-neutral-800 mb-4">
+              <video src={outputUrl} controls className="w-full block" />
+            </div>
 
             {stats && (
-              <HStack gap={4} mb={4} justify="center">
-                <Box bg="#111" color="#666" px={3} py={1} borderRadius="full" fontSize="xs">
+              <div className="flex justify-center gap-3 mb-4">
+                <span className="text-[11px] text-neutral-500 bg-neutral-900 px-3 py-1 rounded-full">
                   {stats.framesProcessed} frames
-                </Box>
-                <Box bg="#111" color="#666" px={3} py={1} borderRadius="full" fontSize="xs">
+                </span>
+                <span className="text-[11px] text-neutral-500 bg-neutral-900 px-3 py-1 rounded-full">
                   {stats.processingTime}s
-                </Box>
-              </HStack>
+                </span>
+              </div>
             )}
 
-            <Button
-              w="100%"
-              size="lg"
-              variant="outline"
-              borderColor="#333"
-              color="#fff"
+            <button
               onClick={handleDownload}
-              _hover={{ bg: '#111', borderColor: '#555' }}
-              borderRadius="10px"
-              h="50px"
-              fontSize="sm"
-              letterSpacing="0.5px"
+              className="w-full h-12 rounded-xl border border-neutral-800 text-white text-sm tracking-wide font-medium hover:bg-neutral-900 hover:border-neutral-700 transition-all duration-200"
             >
               DOWNLOAD
-            </Button>
-          </Box>
+            </button>
+          </div>
         )}
 
         {/* Footer */}
-        <Text color="#333" fontSize="xs" textAlign="center" mt={10}>
+        <p className="text-center text-[10px] text-neutral-800 mt-12">
           Powered by Google Nano Banana AI
-        </Text>
-      </Container>
-    </Box>
+        </p>
+      </div>
+    </div>
   )
 }
-
-export default App

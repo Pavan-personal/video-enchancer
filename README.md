@@ -1,118 +1,70 @@
-# Video Effects App
+# Video Effects Studio
 
-Add artistic effects to videos: scribbles, paper textures, and person borders.
+AI-powered video effects using Google Nano Banana (Gemini 2.5 Flash Image).
+
+## Quick Start with Docker
+
+```bash
+# Clone the repo
+git clone <repo-url>
+cd video-effects-app
+
+# Run with Docker
+GOOGLE_API_KEY=your_key_here docker compose up --build
+```
+
+Open: http://localhost:3000
+
+That's it.
+
+## Manual Setup
+
+### Prerequisites
+- Node.js 18+
+- FFmpeg (`brew install ffmpeg`)
+
+### Install
+```bash
+cd server && npm install
+cd ../client && npm install
+```
+
+### Configure
+```bash
+echo "GOOGLE_API_KEY=your_key_here" > server/.env
+```
+
+### Run
+```bash
+# Terminal 1
+cd server && npm start
+
+# Terminal 2
+cd client && npm run dev
+```
+
+Open: http://localhost:5173
 
 ## Project Structure
-
 ```
-/
-├── venv/                  # Python virtual environment
-├── media/                 # Sample video files for testing
-├── server/                # Backend (Node.js + Python)
-│   ├── server.js
-│   ├── process_video.py
-│   ├── uploads/           # Temporary uploads (auto-created)
-│   ├── outputs/           # Processed videos (auto-created)
-│   └── package.json
-├── client/                # Frontend (React)
-│   ├── src/
-│   └── package.json
-└── README.md
+├── server/              # Node.js + Express backend
+│   ├── server.js        # API server
+│   └── videoProcessor.js # Nano Banana video pipeline
+├── client/              # React + Tailwind frontend
+│   └── src/App.jsx      # Main UI
+├── Dockerfile
+├── docker-compose.yml
+└── media/               # Sample videos
 ```
 
-## Prerequisites
+## How It Works
+1. Upload video
+2. FFmpeg extracts frames (every 0.25s/0.5s/1s)
+3. Each frame → Nano Banana API → styled frame
+4. FFmpeg reassembles with interpolation + original audio
+5. Download result
 
-### 1. FFmpeg
-```bash
-brew install ffmpeg
-```
-
-### 2. Python Virtual Environment (Already Done ✅)
-```bash
-# You already did this:
-python3 -m venv venv
-source venv/bin/activate
-pip install opencv-python pillow numpy mediapipe
-```
-
-### 3. Node.js
-Node.js v18 or higher
-
-## Setup
-
-### Backend Setup:
-```bash
-cd server
-npm install
-cp .env.example .env
-```
-
-### Frontend Setup:
-```bash
-cd client
-npm install
-```
-
-## Running the App
-
-### Option 1: Run Backend and Frontend Separately
-
-**Terminal 1 - Backend:**
-```bash
-cd server
-npm start
-```
-
-**Terminal 2 - Frontend:**
-```bash
-cd client
-npm run dev
-```
-
-### Option 2: Quick Test Backend Only
-```bash
-cd server
-npm start
-# Then test with: curl http://localhost:3000/api/health
-```
-
-## Access
-
-- Frontend: http://localhost:5173
-- Backend API: http://localhost:3000
-
-## How to Use
-
-1. Open http://localhost:5173 in browser
-2. Upload a video file
-3. Click "Apply Effects"
-4. Wait 30-60 seconds
-5. Download processed video
-
-## Effects Applied
-
-- ✨ Random animated scribbles (red, blue, yellow, black)
-- 📄 Paper texture overlay
-- 👤 White border around detected people
-
-## Troubleshooting
-
-**Python packages not found:**
-```bash
-# Activate venv first
-source venv/bin/activate
-pip install opencv-python pillow numpy mediapipe
-```
-
-**Port already in use:**
-Edit `server/.env` and change PORT
-
-**Processing fails:**
-Check that FFmpeg is installed: `ffmpeg -version`
-
-## Tech Stack
-
-- Frontend: React + Vite
-- Backend: Node.js + Express
-- Processing: Python + OpenCV + MediaPipe
-- Video: FFmpeg
+## Effects
+- Colorful hand-drawn scribbles in background
+- Paper texture overlay
+- White sticker-style border around subjects

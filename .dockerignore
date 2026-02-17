@@ -1,0 +1,13 @@
+node_modules
+client/node_modules
+client/dist
+server/node_modules
+server/uploads
+server/outputs
+venv
+media
+.vscode
+.git
+*.md
+test-backend.sh
+setup.sh
